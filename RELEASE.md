@@ -1,3 +1,32 @@
+# Release Notes — v1.9.5
+
+**Date:** 2026-12-29
+**Type:** Patch — stale fund prices in snapshots, zero day change
+
+## Summary
+
+Mutual fund NAVs can reach Yahoo Finance after the nightly job has run, so
+daily snapshots valued funds at the previous day's price. A new job at 9:25am
+ET, Tuesday through Saturday, refreshes prices before the market opens and
+re-saves the previous weekday's snapshot. Override the time with
+`SNAPSHOT_SETTLE_CRON` if needed. Existing snapshots are not corrected.
+
+Snapshot dates now use Eastern time instead of UTC.
+
+A day change of exactly zero is now stored as 0 rather than `null`, so it
+displays as $0.00 instead of "—".
+
+No database changes and no required environment changes.
+
+## Deployment
+
+```bash
+git tag v1.9.5
+git push origin main --tags
+```
+
+---
+
 # Release Notes — v1.9.4
 
 **Date:** 2026-11-03

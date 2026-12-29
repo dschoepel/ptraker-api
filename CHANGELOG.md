@@ -5,6 +5,20 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 
 ---
 
+## [1.9.5] — 2026-12-29
+
+### Added
+- Morning snapshot settle job (`SNAPSHOT_SETTLE_CRON`, default `25 9 * * 2-6`, always `America/New_York`) — refreshes prices before the open and re-saves the previous weekday's snapshot. Optional; no `.env` change needed.
+
+### Fixed
+- Daily snapshots valued mutual funds at the prior day's NAV, because fund NAVs can reach Yahoo after the nightly job has run. The settle job overwrites the previous weekday's snapshot with the updated price. Snapshots saved before this release are not corrected.
+- A day change of exactly 0 was stored as `null` in `price_cache` and shown as "—"; it is now stored as 0.
+
+### Changed
+- Snapshot dates are Eastern-time calendar dates instead of UTC, so an evening run is no longer stamped with the next day's date.
+
+---
+
 ## [1.9.4] — 2026-11-03
 
 ### Changed
