@@ -56,10 +56,12 @@ if (error) logger.warn(error.message);
 ```
 
 ### Scheduler (`services/scheduler.js`)
-Two cron jobs, both started once from `server.js`:
+Three cron jobs, all started once from `server.js`:
 - **Nightly** (`PRICE_REFRESH_CRON`, default `0 17 * * 1-5` = 5pm CT) — full price refresh + `captureSnapshot()`.
 - **Intraday** (`INTRADAY_PRICE_REFRESH_CRON`, default `30 9-15 * * 1-5` = 9:30am-3:30pm ET) — price refresh only, no snapshot. Always runs in `America/New_York` regardless of `TZ`, since market hours are ET-based.
-- Both call `fetchPrices()` (`services/priceRefresh.js`), which sources tickers from `positions` ∪ `watchlist` (via `getAllTrackedTickers`) — not `positions` alone — so watchlist-only tickers stay fresh too.
+- **Snapshot settle** (`SNAPSHOT_SETTLE_CRON`, default `25 9 * * 2-6` = 9:25am ET Tue-Sat, always `America/New_York`) — price refresh, then `captureSnapshot(previousWeekdayMarketDate())` to overwrite the previous weekday's snapshot. Mutual fund NAVs (e.g. VTTHX) reach Yahoo the next morning, so the nightly snapshot holds the prior NAV until this runs. Skips the re-snapshot if the refresh throws.
+- Snapshot dates are Eastern-time calendar dates (`marketDate()` in `snapshotService.js`), not UTC.
+- All three call `fetchPrices()` (`services/priceRefresh.js`), which sources tickers from `positions` ∪ `watchlist` (via `getAllTrackedTickers`) — not `positions` alone — so watchlist-only tickers stay fresh too.
 - Tickers with `price_cache.fetch_source = 'manual'` (hand-priced private holdings) are skipped by both `fetchPrices()` and `fetchPricesForTickers()` — reported as `skipped`, manual price preserved.
 
 ## Database Schema
@@ -191,6 +193,7 @@ SMTP_FROM_EMAIL=<from address>
 CLIENT_URL=http://localhost:5173
 PRICE_REFRESH_CRON=0 17 * * 1-5          # nightly full refresh + snapshot, TZ env (default America/Chicago)
 INTRADAY_PRICE_REFRESH_CRON=30 9-15 * * 1-5   # intraday refresh only, always America/New_York
+SNAPSHOT_SETTLE_CRON=25 9 * * 2-6           # morning re-snapshot of previous weekday (fund NAVs), always America/New_York
 ```
 
 ## Pending / TODO

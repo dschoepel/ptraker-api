@@ -2,13 +2,13 @@
 
 const cron = require('node-cron');
 const { fetchPrices } = require('./priceRefresh');
-const { captureSnapshot } = require('./snapshotService');
+const { captureSnapshot, previousWeekdayMarketDate } = require('./snapshotService');
 const logger = require('../utils/logger');
 
 // =============================================================================
 // Scheduler
 // =============================================================================
-// Runs two cron jobs:
+// Runs three cron jobs:
 //   1. Nightly full price refresh + portfolio snapshot (PRICE_REFRESH_CRON)
 //      Default: '0 17 * * 1-5' = 5pm CT, Monday-Friday
 //   2. Intraday price refresh, no snapshot (INTRADAY_PRICE_REFRESH_CRON)
@@ -16,14 +16,19 @@ const logger = require('../utils/logger');
 //      Always runs in America/New_York regardless of the server's TZ, since
 //      market hours are ET-based. Keeps Dashboard/Watchlist prices fresh
 //      throughout the trading day instead of only at close.
+//   3. Morning snapshot settle (SNAPSHOT_SETTLE_CRON)
+//      Default: '25 9 * * 2-6' = 9:25am ET, Tuesday-Saturday, America/New_York
+//      Refreshes prices before the open and re-snapshots the previous weekday
+//      so it picks up mutual fund NAVs that weren't published by the nightly run.
 //
-// Both are called once from server.js on startup.
+// All are started once from server.js on startup.
 //
 // In RPG terms: think of these as submitted batch jobs that run on a schedule
 // =============================================================================
 
 let priceRefreshJob = null;
 let intradayPriceRefreshJob = null;
+let snapshotSettleJob = null;
 
 const startScheduler = () => {
   // --- Nightly job: full refresh + snapshot ---
@@ -79,6 +84,41 @@ const startScheduler = () => {
     }
   );
 
+  // --- Morning settle job: refresh + re-snapshot the previous weekday ---
+  // Mutual fund NAVs (e.g. VTTHX) reach Yahoo the next morning, after the
+  // nightly snapshot has already stored the prior NAV. Before the open,
+  // regularMarketPrice is still the previous session's close for stocks/ETFs
+  // and the fresh NAV for funds, so re-snapshotting the previous weekday here
+  // replaces the stale value. Tue-Sat covers Mon-Fri.
+  const settleSchedule = process.env.SNAPSHOT_SETTLE_CRON || '25 9 * * 2-6';
+  const settleTimezone = 'America/New_York';
+
+  logger.info(`Snapshot settle scheduled: ${settleSchedule} (${settleTimezone})`);
+
+  snapshotSettleJob = cron.schedule(
+    settleSchedule,
+    async () => {
+      const snapshotDate = previousWeekdayMarketDate();
+      logger.info(`Snapshot settle triggered by cron for ${snapshotDate}`);
+      try {
+        const results = await fetchPrices();
+        logger.info('Snapshot settle price refresh complete', results);
+      } catch (err) {
+        logger.error('Snapshot settle price refresh failed', { error: err.message });
+        return; // keep the nightly snapshot rather than re-saving stale prices
+      }
+      try {
+        const snapResults = await captureSnapshot(snapshotDate);
+        logger.info('Snapshot settle complete', snapResults);
+      } catch (snapErr) {
+        logger.error('Snapshot settle failed', { error: snapErr.message });
+      }
+    },
+    {
+      timezone: settleTimezone,
+    }
+  );
+
   logger.info('Scheduler started');
 };
 
@@ -90,6 +130,10 @@ const stopScheduler = () => {
   if (intradayPriceRefreshJob) {
     intradayPriceRefreshJob.stop();
     logger.info('Intraday scheduler stopped');
+  }
+  if (snapshotSettleJob) {
+    snapshotSettleJob.stop();
+    logger.info('Snapshot settle scheduler stopped');
   }
 };
 

@@ -6,18 +6,36 @@ const { getAdminClient } = require('../lib/supabase');
 const logger = require('../utils/logger');
 
 const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
-const todayUTC = () => new Date().toISOString().split('T')[0];
+// Snapshot dates are US-market (Eastern) calendar dates, not UTC — a snapshot
+// taken in the evening ET must not roll over to the next UTC day.
+const MARKET_TZ = 'America/New_York';
+
+// YYYY-MM-DD for a Date in Eastern time ('en-CA' formats as ISO date).
+const marketDate = (d = new Date()) =>
+  d.toLocaleDateString('en-CA', { timeZone: MARKET_TZ });
+
+// The weekday before today in Eastern time (Mon → previous Fri).
+const previousWeekdayMarketDate = (now = new Date()) => {
+  const d = new Date(`${marketDate(now)}T12:00:00Z`);
+  do {
+    d.setUTCDate(d.getUTCDate() - 1);
+  } while (d.getUTCDay() === 0 || d.getUTCDay() === 6);
+  return d.toISOString().split('T')[0];
+};
 
 // =============================================================================
 // captureSnapshot
 // =============================================================================
-// Called nightly after price refresh completes. Reads current prices from
-// price_cache and computes per-account total value for each opted-in account.
-// Bulk-upserts one row per account into account_daily_snapshots.
+// Reads current prices from price_cache and computes per-account total value
+// for each opted-in account. Bulk-upserts one row per account into
+// account_daily_snapshots for snapshotDate (default: today, Eastern time).
+//
+// Called by the nightly job (today's date) and again by the morning settle job
+// for the previous weekday — mutual fund NAVs (e.g. VTTHX) reach Yahoo the
+// next morning, so the nightly snapshot holds the prior NAV until re-settled.
 // =============================================================================
-const captureSnapshot = async () => {
+const captureSnapshot = async (snapshotDate = marketDate()) => {
   const supabase = getAdminClient();
-  const snapshotDate = todayUTC();
   const results = { snapshotted: 0, errors: 0 };
 
   // Fetch all opted-in, active accounts
@@ -335,4 +353,4 @@ const backfill = async (userId, lookbackDays) => {
   };
 };
 
-module.exports = { captureSnapshot, backfill };
+module.exports = { captureSnapshot, backfill, marketDate, previousWeekdayMarketDate };
