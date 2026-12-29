@@ -300,6 +300,8 @@ CREATE POLICY "users can insert own import history"
 -- =============================================================================
 
 -- Portfolio summary — current value and gain/loss per position
+-- CASH is stored with cost_basis 0, so its cost is reported as its current value
+-- (gain/loss 0). Otherwise cash balances count as profit in every rollup.
 CREATE OR REPLACE VIEW public.portfolio_summary
 WITH (security_invoker = true)
 AS
@@ -314,8 +316,9 @@ SELECT
   p.asset_name,
   p.asset_type,
   p.shares,
-  p.cost_basis,
-  p.cost_basis_per_share,
+  c.cost_basis,
+  CASE WHEN p.ticker = 'CASH' THEN 1 ELSE p.cost_basis_per_share
+  END::NUMERIC(18, 6)                                           AS cost_basis_per_share,
   p.import_source,
   p.as_of_date,
 
@@ -326,10 +329,10 @@ SELECT
   pc.last_fetched_at                                            AS price_as_of,
 
   ROUND((p.shares * pc.price)::NUMERIC, 2)                     AS current_value,
-  ROUND((p.shares * pc.price - p.cost_basis)::NUMERIC, 2)      AS gain_loss,
+  ROUND((p.shares * pc.price - c.cost_basis)::NUMERIC, 2)      AS gain_loss,
   CASE
-    WHEN p.cost_basis > 0
-    THEN ROUND(((p.shares * pc.price - p.cost_basis) / p.cost_basis * 100)::NUMERIC, 2)
+    WHEN c.cost_basis > 0
+    THEN ROUND(((p.shares * pc.price - c.cost_basis) / c.cost_basis * 100)::NUMERIC, 2)
     ELSE NULL
   END                                                           AS gain_loss_percent,
   ROUND((p.shares * pc.change_amount)::NUMERIC, 2)             AS days_change
@@ -337,6 +340,11 @@ SELECT
 FROM public.positions p
 JOIN public.accounts a   ON p.account_id = a.id
 LEFT JOIN public.price_cache pc ON p.ticker = pc.ticker
+CROSS JOIN LATERAL (
+  SELECT CASE WHEN p.ticker = 'CASH' THEN p.shares * COALESCE(pc.price, 1)
+              ELSE p.cost_basis
+         END::NUMERIC(18, 2) AS cost_basis
+) c
 WHERE a.is_active = TRUE;
 
 -- Account summary — rolled up totals per account

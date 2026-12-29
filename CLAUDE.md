@@ -82,6 +82,7 @@ Three cron jobs, all started once from `server.js`:
 
 ### Views (security_invoker=true)
 - `portfolio_summary`, `account_summary` (includes last_imported_at), `net_worth_summary`
+- `portfolio_summary` reports CASH cost as its current value (stored `cost_basis` is 0), so cash never counts as gain. Existing DBs need `docs/schema_cash_cost_basis.sql`; fresh installs get it from `schema.sql`.
 
 ### import_history Constraints
 ```sql
