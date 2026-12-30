@@ -1,3 +1,26 @@
+# Release Notes — v1.11.0
+
+**Date:** 2026-12-29
+**Type:** Minor — manual entry by shares
+
+## Summary
+
+Manual entries for listed funds and stocks can be saved by share count instead
+of market value, which avoids small errors when a statement uses an earlier
+price than ptraker. Leaving cost basis blank now keeps the existing cost
+instead of resetting it to 0.
+
+No database or environment changes.
+
+## Deployment
+
+```bash
+git tag v1.11.0
+git push origin main --tags
+```
+
+---
+
 # Release Notes — v1.10.0
 
 **Date:** 2026-12-29

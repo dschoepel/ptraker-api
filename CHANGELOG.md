@@ -5,6 +5,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 
 ---
 
+## [1.11.0] — 2026-12-29
+
+### Added
+- `POST /import/manual` accepts `shares` for listed funds and stocks, as an alternative to `marketValue`.
+
+### Fixed
+- Saving a manual entry without a cost basis overwrote the holding's stored cost with 0. A blank `costBasis` now keeps the existing cost; send 0 to clear it.
+
+---
+
 ## [1.10.0] — 2026-12-29
 
 ### Added

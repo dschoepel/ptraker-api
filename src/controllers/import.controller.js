@@ -258,7 +258,8 @@ const uploadFile = [
 
 // ---------------------------------------------------------------------------
 // POST /import/manual
-// Manual position entry — cash balance or fund/stock by market value
+// Manual position entry — cash balance, or fund/stock by shares or market value.
+// A blank costBasis keeps the holding's existing cost; send 0 to clear it.
 // Body: accountId, mode ('cash'|'position'), ticker, shares|marketValue, costBasis, asOfDate
 // ---------------------------------------------------------------------------
 const importManual = async (req, res) => {
@@ -316,9 +317,8 @@ const importManual = async (req, res) => {
         );
       } else {
         // Exchange-listed stock — check cache then Yahoo Finance
-        const mv = parseFloat(marketValue || 0);
-        if (isNaN(mv) || mv <= 0) {
-          return res.status(400).json({ message: 'marketValue must be positive' });
+        if (!(parseFloat(shares) > 0) && !(parseFloat(marketValue) > 0)) {
+          return res.status(400).json({ message: 'Enter either shares or a market value greater than 0' });
         }
 
         const { data: cached } = await admin
@@ -341,20 +341,34 @@ const importManual = async (req, res) => {
         }
       }
 
-      const mv = parseFloat(marketValue || 0);
-      const calculatedShares = isPrivate
-        ? parseFloat(shares || 0)
+      // Shares are used as given; otherwise derive them from the market value
+      const enteredShares = parseFloat(shares) || 0;
+      const calculatedShares = enteredShares > 0
+        ? enteredShares
         : currentPrice
-          ? mv / currentPrice
-          : parseFloat(shares || 0);
+          ? (parseFloat(marketValue) || 0) / currentPrice
+          : 0;
 
       if (calculatedShares <= 0) {
         return res.status(400).json({
-          message: currentPrice
-            ? 'Could not calculate shares from market value'
-            : 'Could not fetch current price. Please enter shares directly.',
+          message: isPrivate
+            ? 'Shares must be greater than 0'
+            : 'Could not fetch current price. Please enter shares instead of market value.',
           currentPrice,
         });
+      }
+
+      // Blank cost keeps what is already stored — never wipe it to 0
+      let resolvedCost = parseFloat(costBasis);
+      if (isNaN(resolvedCost)) {
+        const { data: existing, error: existingErr } = await admin
+          .from('positions')
+          .select('cost_basis')
+          .eq('account_id', accountId)
+          .eq('ticker', ticker.toUpperCase())
+          .maybeSingle();
+        if (existingErr) throw existingErr;
+        resolvedCost = existing?.cost_basis ?? 0;
       }
 
       position = {
@@ -362,7 +376,7 @@ const importManual = async (req, res) => {
         asset_name:  assetName || ticker.toUpperCase(),
         asset_type:  'stock',
         shares:      calculatedShares,
-        cost_basis:  parseFloat(costBasis || 0),
+        cost_basis:  resolvedCost,
         as_of_date:  asOfDate || new Date().toISOString().split('T')[0],
         current_price: currentPrice,
       };

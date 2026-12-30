@@ -132,7 +132,7 @@ All file importers must export:
 | `lpl_csv` | LPL Financial CSV | ✅ | Handles quoted newlines in descriptions; maps columns by **header name** (LPL reordered columns Nov 2026) — unrecognized layout returns an error, invalid symbols skipped |
 | `ofx_qfx` | Any OFX/QFX | ✅ | Investment (INVSTMTMSGSRSV1) + Bank (BANKMSGSRSV1) |
 | `cfcu_csv` | CFCU transaction CSV | ✅ | Multi-account, auto-matches by last4, uses first row balance per account |
-| `manual` | No file | ❌ | Cash balance or fund/stock by market value |
+| `manual` | No file | ❌ | Cash balance, or fund/stock by shares or market value |
 
 ### OFX/QFX Parser — Two Message Types
 ```
@@ -143,7 +143,7 @@ BANKMSGSRSV1    → bank balance from <LEDGERBAL> as CASH position
 ### Cost Basis Behaviour
 - `ofx_qfx`: preserves existing cost_basis on update (OFX has no cost basis data)
 - `lpl_csv`: full upsert — writes cost_basis from file
-- `manual`: writes cost_basis as provided
+- `manual`: writes cost_basis as provided; blank keeps the existing cost, explicit 0 clears it
 
 ### Account Matching
 All multi-account importers match by last-4 digits of account number.
