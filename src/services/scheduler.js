@@ -2,6 +2,7 @@
 
 const cron = require('node-cron');
 const { fetchPrices } = require('./priceRefresh');
+const { refreshLowestPrices } = require('./lowestPrice');
 const { captureSnapshot, previousWeekdayMarketDate } = require('./snapshotService');
 const logger = require('../utils/logger');
 
@@ -56,6 +57,9 @@ const startScheduler = () => {
         logger.error('Nightly snapshot failed', { error: snapErr.message });
         // Non-fatal — price refresh already succeeded
       }
+
+      // Weekly per ticker; only fetches lows that are missing or stale
+      await refreshLowestPrices();
     },
     {
       timezone,
@@ -118,6 +122,9 @@ const startScheduler = () => {
       timezone: settleTimezone,
     }
   );
+
+  // Fill in any missing lows now, so a new deploy doesn't wait for tonight
+  refreshLowestPrices();
 
   logger.info('Scheduler started');
 };

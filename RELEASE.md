@@ -1,3 +1,33 @@
+# Release Notes — v1.10.0
+
+**Date:** 2026-12-29
+**Type:** Minor — incomplete cost detection
+
+## Summary
+
+Some brokers export a $0 cost for lots they have no history on, which made
+ptraker report gains of several hundred percent that never happened. Holdings
+whose cost per share is zero, or lower than the security has ever traded, are
+now flagged and left out of gain/loss totals. Their value still counts in full.
+
+Also includes the fix for cash balances being counted as gain.
+
+Limits: a holding missing only a small part of its cost isn't detected, and a
+stock split can cause a false flag for up to a week.
+
+**Database change required.** Run `docs/schema_cost_incomplete.sql` in the
+Supabase SQL Editor before the new API container starts. It is safe to run
+while v1.9.5 is still running, and safe to re-run.
+
+## Deployment
+
+```bash
+git tag v1.10.0
+git push origin main --tags
+```
+
+---
+
 # Release Notes — v1.9.5
 
 **Date:** 2026-12-29

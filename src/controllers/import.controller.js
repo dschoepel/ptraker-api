@@ -9,6 +9,7 @@ const multer = require('multer');
 const path = require('path');
 const { getAnonClient, getAdminClient } = require('../lib/supabase');
 const { fetchPricesForTickers } = require('../services/priceRefresh');
+const { refreshLowestPrices } = require('../services/lowestPrice');
 const { runPurge } = require('../lib/importHistory');
 const logger = require('../utils/logger');
 
@@ -180,6 +181,7 @@ const uploadFile = [
           await fetchPricesForTickers([...allTickers]).catch(e =>
           logger.warn('Price refresh after multi-account import failed:', e.message)
           );
+          await refreshLowestPrices([...allTickers]);
         }
 
         return res.json({
@@ -242,6 +244,7 @@ const uploadFile = [
         await fetchPricesForTickers(result.tickers).catch(e =>
           logger.warn('Price refresh after CSV import failed:', e.message)
         );
+        await refreshLowestPrices(result.tickers);
       }
 
       return res.json({ success: true, ...result });
@@ -380,6 +383,7 @@ const importManual = async (req, res) => {
     // Refresh price cache for exchange-listed stocks (private stocks already have price in cache)
     if (position.asset_type !== 'cash' && !parseFloat(price)) {
       await fetchPricesForTickers([position.ticker]).catch(() => {});
+      await refreshLowestPrices([position.ticker]);
     }
 
     return res.json({ success: true, ...result });

@@ -195,7 +195,10 @@ SELECT
     SELECT MAX(ih.imported_at)
     FROM public.import_history ih
     WHERE ih.account_id = ps.account_id
-  )                               AS last_imported_at
+  )                               AS last_imported_at,
+  COUNT(*) FILTER (WHERE ps.cost_incomplete) AS incomplete_cost_count,
+  -- Cost of the holdings that total_gain_loss covers
+  COALESCE(ROUND(SUM(ps.cost_basis) FILTER (WHERE NOT ps.cost_incomplete), 2), 0) AS tracked_cost_basis
 FROM public.portfolio_summary ps
 GROUP BY
   ps.user_id,

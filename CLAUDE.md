@@ -71,7 +71,7 @@ Three cron jobs, all started once from `server.js`:
 - `accounts` — institution, type, account_number_last4, is_active, include_in_snapshot, user_id
 - `account_daily_snapshots` — user_id, account_id, snapshot_date DATE, total_value, total_cost_basis (NULL on backfill), is_backfilled; UNIQUE(account_id, snapshot_date)
 - `positions` — ticker, shares, cost_basis, asset_type, as_of_date, account_id, user_id
-- `price_cache` — shared, CASH always $1.00
+- `price_cache` — shared, CASH always $1.00; `lowest_price` / `lowest_price_checked_at` hold the all-time low
 - `import_history` — see constraints below
 - `watchlist` — ticker, asset_name, asset_type, notes, added_from, added_at
 - `importers` — id (PK, matches JS module key), name, description, instructions, file_types[], institutions[], is_default, is_active, is_manual, multi_account, display_order
@@ -83,6 +83,8 @@ Three cron jobs, all started once from `server.js`:
 ### Views (security_invoker=true)
 - `portfolio_summary`, `account_summary` (includes last_imported_at), `net_worth_summary`
 - `portfolio_summary` reports CASH cost as its current value (stored `cost_basis` is 0), so cash never counts as gain. Existing DBs need `docs/schema_cash_cost_basis.sql`; fresh installs get it from `schema.sql`.
+- **Incomplete cost**: `portfolio_summary.cost_incomplete` is true when cost per share is zero or below the security's all-time low (`price_cache.lowest_price`, less 2%) — brokers send $0 for lots they have no history on. Gain/loss is NULL for those holdings and the rollups exclude them (`incomplete_cost_count`; `account_summary.tracked_cost_basis` is the cost that `total_gain_loss` covers). Don't compute gain as value − cost in the client. Migration: `docs/schema_cost_incomplete.sql`.
+- `services/lowestPrice.js` fills `lowest_price` on startup, after the nightly job and after imports; re-read weekly because Yahoo closes are split-adjusted. It never throws, and skips if the columns don't exist yet.
 
 ### import_history Constraints
 ```sql

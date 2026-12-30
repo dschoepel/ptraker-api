@@ -177,7 +177,9 @@ CREATE TABLE public.price_cache (
   currency          TEXT        DEFAULT 'USD',
   market_state      TEXT,
   last_fetched_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  fetch_source      TEXT        DEFAULT 'yahoo'
+  fetch_source      TEXT        DEFAULT 'yahoo',
+  lowest_price      NUMERIC(18, 4),                -- all-time low, split-adjusted
+  lowest_price_checked_at TIMESTAMPTZ
 );
 
 CREATE INDEX idx_price_cache_last_fetched ON public.price_cache(last_fetched_at);
@@ -302,6 +304,10 @@ CREATE POLICY "users can insert own import history"
 -- Portfolio summary — current value and gain/loss per position
 -- CASH is stored with cost_basis 0, so its cost is reported as its current value
 -- (gain/loss 0). Otherwise cash balances count as profit in every rollup.
+--
+-- cost_incomplete: cost per share is zero, or below the lowest price the security
+-- has ever had (less 2% for rounding), so the broker's cost must be missing some
+-- lots. Gain/loss is NULL for these and the rollups leave them out.
 CREATE OR REPLACE VIEW public.portfolio_summary
 WITH (security_invoker = true)
 AS
@@ -329,21 +335,36 @@ SELECT
   pc.last_fetched_at                                            AS price_as_of,
 
   ROUND((p.shares * pc.price)::NUMERIC, 2)                     AS current_value,
-  ROUND((p.shares * pc.price - c.cost_basis)::NUMERIC, 2)      AS gain_loss,
   CASE
-    WHEN c.cost_basis > 0
+    WHEN c.cost_incomplete THEN NULL
+    ELSE ROUND((p.shares * pc.price - c.cost_basis)::NUMERIC, 2)
+  END                                                           AS gain_loss,
+  CASE
+    WHEN c.cost_basis > 0 AND NOT c.cost_incomplete
     THEN ROUND(((p.shares * pc.price - c.cost_basis) / c.cost_basis * 100)::NUMERIC, 2)
     ELSE NULL
   END                                                           AS gain_loss_percent,
-  ROUND((p.shares * pc.change_amount)::NUMERIC, 2)             AS days_change
+  ROUND((p.shares * pc.change_amount)::NUMERIC, 2)             AS days_change,
+  c.cost_incomplete
 
 FROM public.positions p
 JOIN public.accounts a   ON p.account_id = a.id
 LEFT JOIN public.price_cache pc ON p.ticker = pc.ticker
 CROSS JOIN LATERAL (
-  SELECT CASE WHEN p.ticker = 'CASH' THEN p.shares * COALESCE(pc.price, 1)
-              ELSE p.cost_basis
-         END::NUMERIC(18, 2) AS cost_basis
+  SELECT
+    CASE WHEN p.ticker = 'CASH' THEN p.shares * COALESCE(pc.price, 1)
+         ELSE p.cost_basis
+    END::NUMERIC(18, 2) AS cost_basis,
+    (
+      p.ticker <> 'CASH' AND p.shares > 0
+      AND (
+        p.cost_basis <= 0
+        OR (
+          pc.lowest_price IS NOT NULL
+          AND p.cost_basis / NULLIF(p.shares, 0) < LEAST(pc.lowest_price, pc.price) * 0.98
+        )
+      )
+    ) AS cost_incomplete
 ) c
 WHERE a.is_active = TRUE;
 
@@ -384,10 +405,11 @@ SELECT
   ROUND(SUM(gain_loss), 2)        AS total_gain_loss,
   ROUND(SUM(days_change), 2)      AS total_days_change,
   CASE
-    WHEN SUM(cost_basis) > 0
-    THEN ROUND((SUM(gain_loss) / SUM(cost_basis) * 100)::NUMERIC, 2)
+    WHEN SUM(cost_basis) FILTER (WHERE NOT cost_incomplete) > 0
+    THEN ROUND((SUM(gain_loss) / SUM(cost_basis) FILTER (WHERE NOT cost_incomplete) * 100)::NUMERIC, 2)
     ELSE NULL
-  END                             AS total_gain_loss_percent
+  END                             AS total_gain_loss_percent,
+  COUNT(*) FILTER (WHERE cost_incomplete) AS incomplete_cost_count
 FROM public.portfolio_summary
 GROUP BY user_id;
 

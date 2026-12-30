@@ -5,6 +5,21 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 
 ---
 
+## [1.10.0] — 2026-12-29
+
+### Added
+- Incomplete cost detection. Brokers can report a $0 cost for lots they have no history on (common after a transfer or inheritance), which showed up as a huge false gain. Holdings whose cost per share is zero, or below the lowest price the security has ever had (less 2%), are now flagged `cost_incomplete`; their gain/loss is `null` and they are left out of account and overall gain totals.
+- `services/lowestPrice.js` stores each held ticker's all-time low in `price_cache.lowest_price` (on startup, nightly and after imports; re-read weekly).
+- `account_summary` returns `incomplete_cost_count` and `tracked_cost_basis`; `net_worth_summary` returns `incomplete_cost_count`.
+
+### Fixed
+- Cash balances counted as gain in `portfolio_summary` and its totals. Cash cost is now reported as its current value.
+
+### Database
+- Run `docs/schema_cost_incomplete.sql` before deploying. It includes the cash fix.
+
+---
+
 ## [1.9.5] — 2026-12-29
 
 ### Added
